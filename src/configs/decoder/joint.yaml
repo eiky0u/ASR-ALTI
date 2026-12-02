@@ -1,0 +1,6 @@
+_target_: src.model.decoding.JointDecoder
+tokenizer_path: ${tokenizer_path}
+vocab_size: ${vocab_size}
+beam_size: 10
+ctc_weight: 0.4
+frame_topk: 20

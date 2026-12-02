@@ -1,0 +1,15 @@
+_target_: src.model.asr.ASRModel
+vocab_size: ${vocab_size}
+encoder_module: conformer
+input_size: 640
+d_model: 144
+nhead: 4
+num_encoder_layers: 12
+num_decoder_layers: 4
+d_ffn: 1024
+convolution_kernel: 31
+frontend:
+  out_channels: [64, 32]
+  kernel_sizes: [3, 3]
+  strides: [2, 2]
+  residuals: [false, false]

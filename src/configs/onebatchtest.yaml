@@ -1,0 +1,24 @@
+defaults:
+  - train_transformer
+  - _self_
+
+experiment_name: onebatchtest
+lr_scheduler:
+  warmup_steps: 2
+datasets:
+  train:
+    splits: [train-clean-100]
+    limit: 2
+  dev_clean:
+    limit: 2
+  dev_other:
+    limit: 2
+dataloader:
+  batch_size: 2
+  num_workers: 0
+trainer:
+  n_epochs: 1
+  epoch_len: 1
+  grad_accum_steps: 1
+  precision: fp32
+  save_period: 1

@@ -1,0 +1,5 @@
+_target_: src.logger.local.LocalWriter
+run_name: ${experiment_name}
+loss_names: [loss, ctc_loss, seq_loss]
+log_checkpoints: false
+id_length: 8

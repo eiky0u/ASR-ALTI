@@ -1,0 +1,8 @@
+train: []
+inference:
+  - _target_: src.metrics.asr.ErrorRate
+    name: WER
+    unit: word
+  - _target_: src.metrics.asr.ErrorRate
+    name: CER
+    unit: character

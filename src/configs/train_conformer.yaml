@@ -1,0 +1,6 @@
+defaults:
+  - train_transformer
+  - override model: conformer
+  - _self_
+
+experiment_name: conformer

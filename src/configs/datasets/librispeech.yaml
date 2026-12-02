@@ -1,0 +1,15 @@
+train: &dataset
+  _target_: src.datasets.librispeech.LibriSpeechDataset
+  root: ${data_root}
+  tokenizer_path: ${tokenizer_path}
+  vocab_size: ${vocab_size}
+  splits: [train-clean-100, train-clean-360, train-other-500]
+  limit: null
+
+dev_clean:
+  <<: *dataset
+  splits: [dev-clean]
+
+dev_other:
+  <<: *dataset
+  splits: [dev-other]

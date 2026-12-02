@@ -1,0 +1,3 @@
+_target_: src.model.decoding.CTCDecoder
+tokenizer_path: ${tokenizer_path}
+vocab_size: ${vocab_size}

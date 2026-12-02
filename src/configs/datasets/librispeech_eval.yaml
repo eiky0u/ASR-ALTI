@@ -1,0 +1,11 @@
+test_clean: &dataset
+  _target_: src.datasets.librispeech.LibriSpeechDataset
+  root: ${data_root}
+  tokenizer_path: ${tokenizer_path}
+  vocab_size: ${vocab_size}
+  splits: [test-clean]
+  limit: null
+
+test_other:
+  <<: *dataset
+  splits: [test-other]

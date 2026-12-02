@@ -1,0 +1,10 @@
+batch_transforms:
+  train: {}
+  inference: {}
+feature_augment:
+  _target_: src.transforms.specaugment.SpecAugment
+  time_masks: 4
+  time_width: [15, 25]
+  frequency_masks: 4
+  frequency_width: [10, 20]
+  warp_window: 5

@@ -1,6 +1,7 @@
 from abc import abstractmethod
 
 import torch
+from omegaconf import OmegaConf
 from numpy import inf
 from torch.nn.utils import clip_grad_norm_
 from tqdm.auto import tqdm
@@ -28,7 +29,6 @@ class BaseTrainer:
         logger,
         writer,
         epoch_len=None,
-        skip_oom=True,
         batch_transforms=None,
     ):
         """
@@ -50,7 +50,6 @@ class BaseTrainer:
             epoch_len (int | None): number of steps in each epoch for
                 iteration-based training. If None, use epoch-based
                 training (len(dataloader)).
-            skip_oom (bool): skip batches with the OutOfMemory error.
             batch_transforms (dict[Callable] | None): transforms that
                 should be applied on the whole batch. Depend on the
                 tensor name.
@@ -61,7 +60,6 @@ class BaseTrainer:
         self.cfg_trainer = self.config.trainer
 
         self.device = device
-        self.skip_oom = skip_oom
 
         self.logger = logger
         self.log_step = config.trainer.get("log_step", 50)
@@ -74,14 +72,11 @@ class BaseTrainer:
 
         # define dataloaders
         self.train_dataloader = dataloaders["train"]
-        if epoch_len is None:
-            # epoch-based training
-            self.epoch_len = len(self.train_dataloader)
-        else:
-            # iteration-based training
+        self.epoch_len = len(self.train_dataloader) if epoch_len is None else epoch_len
+        if self.epoch_len < 1:
+            raise ValueError("Training requires at least one batch per epoch")
+        if epoch_len is not None:
             self.train_dataloader = inf_loop(self.train_dataloader)
-            self.epoch_len = epoch_len
-
         self.evaluation_dataloaders = {
             k: v for k, v in dataloaders.items() if k != "train"
         }
@@ -143,15 +138,7 @@ class BaseTrainer:
             self._from_pretrained(config.trainer.get("from_pretrained"))
 
     def train(self):
-        """
-        Wrapper around training process to save model on keyboard interrupt.
-        """
-        try:
-            self._train_process()
-        except KeyboardInterrupt as e:
-            self.logger.info("Saving model on keyboard interrupt")
-            self._save_checkpoint(self._last_epoch, save_best=False)
-            raise e
+        self._train_process()
 
     def _train_process(self):
         """
@@ -180,8 +167,9 @@ class BaseTrainer:
                 logs, not_improved_count
             )
 
-            if epoch % self.save_period == 0 or best:
-                self._save_checkpoint(epoch, save_best=best, only_best=True)
+            periodic = epoch % self.save_period == 0 or epoch == self.epochs
+            if periodic or best:
+                self._save_checkpoint(epoch, save_best=best, only_best=not periodic)
 
             if stop_process:  # early_stop
                 break
@@ -205,20 +193,7 @@ class BaseTrainer:
         for batch_idx, batch in enumerate(
             tqdm(self.train_dataloader, desc="train", total=self.epoch_len)
         ):
-            try:
-                batch = self.process_batch(
-                    batch,
-                    metrics=self.train_metrics,
-                )
-            except torch.cuda.OutOfMemoryError as e:
-                if self.skip_oom:
-                    self.logger.warning("OOM on batch. Skipping batch.")
-                    torch.cuda.empty_cache()  # free some memory
-                    continue
-                else:
-                    raise e
-
-            self.train_metrics.update("grad_norm", self._get_grad_norm())
+            batch = self.process_batch(batch, self.train_metrics, batch_idx, epoch)
 
             # log current results
             if batch_idx % self.log_step == 0:
@@ -233,14 +208,10 @@ class BaseTrainer:
                 )
                 self._log_scalars(self.train_metrics)
                 self._log_batch(batch_idx, batch)
-                # we don't want to reset train metrics at the start of every epoch
-                # because we are interested in recent train metrics
-                last_train_metrics = self.train_metrics.result()
-                self.train_metrics.reset()
             if batch_idx + 1 >= self.epoch_len:
                 break
 
-        logs = last_train_metrics
+        logs = self.train_metrics.result()
 
         # Run val/test
         for part, dataloader in self.evaluation_dataloaders.items():
@@ -368,9 +339,7 @@ class BaseTrainer:
         transforms = self.batch_transforms.get(transform_type)
         if transforms is not None:
             for transform_name in transforms.keys():
-                batch[transform_name] = transforms[transform_name](
-                    batch[transform_name]
-                )
+                batch[transform_name] = transforms[transform_name](batch[transform_name])
         return batch
 
     def _clip_grad_norm(self):
@@ -470,7 +439,7 @@ class BaseTrainer:
             "optimizer": self.optimizer.state_dict(),
             "lr_scheduler": self.lr_scheduler.state_dict(),
             "monitor_best": self.mnt_best,
-            "config": self.config,
+            "config": OmegaConf.to_container(self.config, resolve=True),
         }
         filename = str(self.checkpoint_dir / f"checkpoint-epoch{epoch}.pth")
         if not (only_best and save_best):
@@ -499,12 +468,13 @@ class BaseTrainer:
         """
         resume_path = str(resume_path)
         self.logger.info(f"Loading checkpoint: {resume_path} ...")
-        checkpoint = torch.load(resume_path, self.device)
+        checkpoint = torch.load(resume_path, self.device, weights_only=True)
         self.start_epoch = checkpoint["epoch"] + 1
         self.mnt_best = checkpoint["monitor_best"]
 
+        current_config = OmegaConf.to_container(self.config, resolve=True)
         # load architecture params from checkpoint.
-        if checkpoint["config"]["model"] != self.config["model"]:
+        if checkpoint["config"]["model"] != current_config["model"]:
             self.logger.warning(
                 "Warning: Architecture configuration given in the config file is different from that "
                 "of the checkpoint. This may yield an exception when state_dict is loaded."
@@ -513,8 +483,8 @@ class BaseTrainer:
 
         # load optimizer state from checkpoint only when optimizer type is not changed.
         if (
-            checkpoint["config"]["optimizer"] != self.config["optimizer"]
-            or checkpoint["config"]["lr_scheduler"] != self.config["lr_scheduler"]
+            checkpoint["config"]["optimizer"] != current_config["optimizer"]
+            or checkpoint["config"]["lr_scheduler"] != current_config["lr_scheduler"]
         ):
             self.logger.warning(
                 "Warning: Optimizer or lr_scheduler given in the config file is different "
@@ -545,7 +515,7 @@ class BaseTrainer:
             self.logger.info(f"Loading model weights from: {pretrained_path} ...")
         else:
             print(f"Loading model weights from: {pretrained_path} ...")
-        checkpoint = torch.load(pretrained_path, self.device)
+        checkpoint = torch.load(pretrained_path, self.device, weights_only=True)
 
         if checkpoint.get("state_dict") is not None:
             self.model.load_state_dict(checkpoint["state_dict"])

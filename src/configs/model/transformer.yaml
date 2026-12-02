@@ -1,0 +1,14 @@
+_target_: src.model.asr.ASRModel
+vocab_size: ${vocab_size}
+encoder_module: transformer
+input_size: 1280
+d_model: 512
+nhead: 4
+num_encoder_layers: 12
+num_decoder_layers: 6
+d_ffn: 2048
+frontend:
+  out_channels: [64, 64, 64]
+  kernel_sizes: [5, 5, 1]
+  strides: [2, 2, 1]
+  residuals: [false, false, true]
